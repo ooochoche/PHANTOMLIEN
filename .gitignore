@@ -32,3 +32,8 @@ frontend/package-lock.json
 
 # TS build info
 frontend/tsconfig.tsbuildinfo
+
+# Internal docs (not for repo)
+CHANGELOG.md
+CLAUDE.md
+docs/superpowers/
