@@ -1,0 +1,34 @@
+node_modules
+.env
+
+# Hardhat files
+/cache
+/artifacts
+
+# TypeChain files
+/typechain
+/typechain-types
+
+# solidity-coverage files
+/coverage
+/coverage.json
+
+# Hardhat Ignition default folder for deployments against a local node
+ignition/deployments/chain-31337
+deployments/arb-sepolia.json
+deployments/eth-sepolia.json
+
+# OS files
+.DS_Store
+
+# Build output
+frontend/dist/
+
+# IDE / editor
+.claude/
+
+# Lock files (pnpm-lock already tracked, skip npm)
+frontend/package-lock.json
+
+# TS build info
+frontend/tsconfig.tsbuildinfo
