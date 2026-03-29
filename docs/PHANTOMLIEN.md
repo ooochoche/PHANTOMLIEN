@@ -18,7 +18,7 @@
 10. [Access Control](#access-control)
 11. [Frontend](#frontend)
 12. [AI Agent](#ai-agent)
-13. [ReinieraOS Escrow](#reinieraos-escrow)
+13. [Loan Pool & Composability](#loan-pool--composability)
 14. [Testing](#testing)
 15. [Deployment](#deployment)
 16. [Project Structure](#project-structure)
@@ -37,9 +37,9 @@ The protocol's core mechanic is simple to describe and novel to implement. A bor
 
 Think of it like a bank vault door with a combination lock, except the vault door can answer "yes, the combination is correct" without the lock mechanism ever seeing the actual combination. The check happens on the encrypted input directly.
 
-An AI monitoring agent watches for collateral changes and autonomously re-triggers the FHE eligibility pipeline — no user interaction required. Loan disbursement flows through ReinieraOS confidential escrow, keeping amounts encrypted end-to-end. No existing protocol combines FHE-computed collateral checks, autonomous encrypted-state monitoring, and confidential settlement in a single composable system.
+An AI monitoring agent watches for collateral changes and autonomously re-triggers the FHE eligibility pipeline — no user interaction required. Loan disbursement flows through a composable LoanPool gated by the LienResolver's boolean output — the pool disburses stablecoins only when the FHE eligibility check passes, without ever accessing collateral or loan values. No existing protocol combines FHE-computed collateral checks, autonomous encrypted-state monitoring, and composable conditional lending in a single system.
 
-**Stack**: Solidity 0.8.25 | Fhenix CoFHE | ReinieraOS SDK | Hardhat | React + Vite | ethers.js v6
+**Stack**: Solidity 0.8.25 | Fhenix CoFHE | FHERC20 | Hardhat | React + Vite | ethers.js v6
 
 ---
 
@@ -85,7 +85,7 @@ PhantomLien replaces the trusted intermediary with a trustless FHE computation. 
 3. The contract computes `loan * 100 <= collateral * maxLTV` entirely on encrypted data (3 FHE operations)
 4. The result is stored as an encrypted boolean (`ebool`) — still ciphertext on-chain
 5. Only the boolean is decrypted via threshold MPC — financial values remain encrypted permanently
-6. ReinieraOS escrow reads the boolean via LienResolver and disburses the loan if eligible
+6. LoanPool reads the boolean via LienResolver and disburses stablecoins to the borrower if eligible
 
 No party — not the contract, not the CoFHE coprocessor, not the protocol operator — ever sees the collateral value, loan amount, or LTV ratio. The lender receives one bit of information: eligible or not.
 
@@ -216,9 +216,9 @@ This is the security property that makes the lender's boolean trustworthy: the b
                             └──────────┼───────────┘
                                        │
                             ┌──────────▼───────────┐
-                            │   ReinieraOS Escrow  │
+                            │   LoanPool.sol       │
                             │  if (conditionMet)   │
-                            │    → disburse loan   │
+                            │    → disburse pUSD   │
                             └──────────────────────┘
 
 ┌─────────────────┐
@@ -234,7 +234,7 @@ This is the security property that makes the lender's boolean trustworthy: the b
 | Component | Role |
 |---|---|
 | **PhantomLien.sol** | Stores encrypted collateral and loan handles, computes LTV via FHE, manages encrypted eligibility state |
-| **LienResolver.sol** | Bridge to ReinieraOS. Reads the decrypted eligibility boolean and exposes `isConditionMet()` |
+| **LienResolver.sol** | Composability bridge. Reads the decrypted eligibility boolean and exposes `isConditionMet()` for LoanPool and other downstream consumers |
 | **ConfidentialRWAToken** (in `MockRWAToken.sol`) | FHERC20 "Tokenized Property Deed" (tPROPERTY, 6 decimals) — encrypted balances via FHE |
 | **Frontend** | Three-view React app demonstrating the privacy gradient: Borrower (full access), Lender (boolean only), Public (opaque handles) |
 | **AI Agent** | Autonomous off-chain watcher — detects collateral changes on-chain, re-runs the full FHE eligibility pipeline without user involvement, alerts on risk transitions |
@@ -287,7 +287,7 @@ mapping(address => Position) private positions;
 
 ### LienResolver.sol
 
-The bridge between PhantomLien's cryptographic output and ReinieraOS's escrow logic. It asks a simple question: is this borrower currently eligible? It translates the FHE system's state into a boolean that the escrow can act on.
+The composability bridge between PhantomLien's cryptographic output and downstream lending logic. It asks a simple question: is this borrower currently eligible? It translates the FHE system's state into a boolean that the LoanPool — or any other consuming contract — can act on.
 
 ```solidity
 function isConditionMet(address borrower) external view returns (bool) {
@@ -459,7 +459,9 @@ Three-view React + Vite application that demonstrates the privacy gradient throu
 - Lender: Result only (amber)
 - Public: Encrypted only (red)
 
-**Tech:** React 18, Vite, ethers.js v6, custom CSS with design tokens, Inter + JetBrains Mono.
+**Role-based onboarding (Wave 2):** On wallet connect, users select their role — Borrower or Lender. The UI adapts: borrowers see deposit collateral, request loan, check eligibility, repay loan. Lenders see deposit pUSD to pool, browse borrower eligibility, withdraw from pool. An explorer view remains accessible to both roles, showing raw on-chain encrypted data.
+
+**Tech:** React 18, Vite, ethers.js v6, custom CSS with design tokens, DM Sans + JetBrains Mono.
 
 ---
 
@@ -520,15 +522,15 @@ contract.on('CollateralUpdated', async (borrower) => {
 
 ---
 
-## ReinieraOS Escrow
+## Loan Pool & Composability
 
-LienResolver bridges PhantomLien's FHE-computed eligibility to ReinieraOS's confidential escrow, completing the privacy guarantee from collateral check through to fund disbursement.
+LienResolver bridges PhantomLien's FHE-computed eligibility to the LoanPool, completing the lending lifecycle from collateral check through to fund disbursement.
 
-The analogy here is a bonded escrow agent. In traditional property conveyancing, a solicitor holds funds in escrow and releases them when specific conditions are met. They do not need to understand the underlying transaction details — they need one thing: confirmation that the conditions have been satisfied. LienResolver is that confirmation. It translates a cryptographic computation result into the single boolean that the escrow needs.
+The analogy here is a bonded escrow agent. In traditional property conveyancing, a solicitor holds funds in escrow and releases them when specific conditions are met. They do not need to understand the underlying transaction details — they need one thing: confirmation that the conditions have been satisfied. LienResolver is that confirmation. It translates a cryptographic computation result into the single boolean that the LoanPool needs.
 
 ```
-PhantomLien.sol ──getDecryptedEligibility()──► LienResolver.sol ──isConditionMet()──► ReinieraOS Escrow
-   3 FHE ops                                    reads boolean                           disburses loan
+PhantomLien.sol ──getDecryptedEligibility()──► LienResolver.sol ──isConditionMet()──► LoanPool.sol
+   3 FHE ops                                    reads boolean                           disburses pUSD
 ```
 
 ```solidity
@@ -540,9 +542,28 @@ function isConditionMet(address borrower) external view returns (bool) {
 }
 ```
 
-The escrow contract never receives the collateral value, loan amount, or LTV ratio. It receives a boolean from the resolver and acts on it. The disbursed loan amount flows through ReinieraOS's confidential escrow as an encrypted value — it does not appear as plaintext at any stage of the transfer. From encrypted collateral submission to encrypted fund receipt, no financial figure exists in plaintext on any public ledger at any point in the transaction lifecycle.
+### LoanPool architecture (Wave 2)
 
-Optional insurance coverage integrates through the same pattern: the insured amount and computed premium stay encrypted, and coverage is confirmed via a binary signal.
+LoanPool is a straightforward stablecoin lending pool that accepts pUSD deposits from lenders and disburses loans to eligible borrowers. Its only integration with the FHE system is through `LienResolver.isConditionMet()` — it calls this single function before funding any loan. The pool never receives the collateral value, loan amount, or LTV ratio. It receives a boolean from the resolver and acts on it.
+
+```solidity
+function fundLoan(address borrower, uint256 amount) external {
+    require(lienResolver.isConditionMet(borrower), "Borrower not eligible");
+    // Transfer pUSD to borrower — loan amount is plaintext (not encrypted)
+    stablecoin.transfer(borrower, amount);
+}
+```
+
+Loan amounts are plaintext `uint256` denominated in pUSD. Only collateral values are FHE-encrypted. This is an intentional design decision: the loan amount is visible to the lender (they need to know how much they are lending), while the collateral backing that loan remains confidential. The privacy guarantee is about the collateral position, not the loan disbursement.
+
+### The "privacy firewall" pattern
+
+LienResolver establishes a composability pattern we call the "privacy firewall." Any contract — LoanPool, insurance protocols, credit scoring systems — can query `isConditionMet(borrower)` and receive a boolean answer without accessing any financial data. This enables an entire ecosystem of downstream contracts that make decisions based on FHE-computed eligibility without any privacy leakage:
+
+- **LoanPool**: disburses pUSD if eligible
+- **Insurance contracts**: provides coverage if collateral meets threshold
+- **Credit scoring**: records eligibility history without position details
+- **Cross-protocol composability**: other DeFi protocols reference PhantomLien's eligibility as a trust signal
 
 ---
 
@@ -631,7 +652,7 @@ Contract addresses persist to `deployments/{network}.json`, automatically loaded
 fhenix-buildathon/
 ├── contracts/
 │   ├── PhantomLien.sol          # Core protocol — FHE collateral and LTV logic
-│   ├── LienResolver.sol         # ReinieraOS escrow bridge
+│   ├── LienResolver.sol         # Composability bridge for LoanPool
 │   ├── MockRWAToken.sol         # FHERC20 confidential RWA token
 │   └── Counter.sol              # Starter template
 ├── test/
@@ -657,23 +678,26 @@ fhenix-buildathon/
 │   │   └── components/
 │   │       ├── BorrowerView.tsx  # Full-access borrower interface
 │   │       ├── LenderView.tsx    # Boolean-only lender interface
-│   │       └── PublicView.tsx    # Opaque ciphertext explorer
+│   │       ├── PublicView.tsx    # Opaque ciphertext explorer
+│   │       └── Logo.tsx          # PhantomLien logo (Phantom Shield)
 │   ├── index.html
 │   └── package.json
 ├── hardhat.config.ts
 ├── package.json
-├── README.md
+├── README.md                  # Project overview and setup guide
+├── ROADMAP.md                 # Wave-by-wave building plan with technical specs
+├── CHANGELOG.md               # Change history — prevents duplicate work
 └── docs/
-    └── PHANTOMLIEN.md
+    └── PHANTOMLIEN.md         # Deep technical documentation (this file)
 ```
 
 ---
 
 ## Roadmap
 
-The Fhenix buildathon runs five waves from March 20 to June 5, 2026.
+The Fhenix buildathon runs five waves from March 20 to June 5, 2026. See [ROADMAP.md](../ROADMAP.md) for the full technical breakdown with contract specifications and task lists.
 
-**Wave 1: Foundation (March 21–28)** — current wave
+**Wave 1: Ideation (March 21–28)** — COMPLETE
 - Core contracts: PhantomLien, LienResolver, ConfidentialRWAToken (FHERC20)
 - Cross-multiply LTV trick — division-free FHE eligibility check
 - 12 passing tests covering eligible, ineligible, and transition scenarios
@@ -682,34 +706,38 @@ The Fhenix buildathon runs five waves from March 20 to June 5, 2026.
 - Autonomous AI monitoring agent
 - Full documentation
 
-Wave 1 establishes the core thesis: FHE-computed collateral eligibility is technically feasible, composable with escrow systems, and monitorable by autonomous agents — all without any plaintext financial data appearing on-chain at any stage.
+Wave 1 establishes the core thesis: FHE-computed collateral eligibility is technically feasible, composable with lending systems, and monitorable by autonomous agents — all without any plaintext financial data appearing on-chain at any stage.
 
-**Wave 2: Testnet (March 30–April 6)**
-- Deploy to Arbitrum Sepolia with live CoFHE (not mocked)
-- Full end-to-end testnet demo with real encrypted transactions
-- Frontend connected to live deployed contracts
-- Gas and latency benchmarking for FHE operations at production scale
+**Wave 2: Core Protocol (March 30–April 6)**
+- MockStablecoin (pUSD) for loan disbursement and repayment
+- LoanPool: lender deposits, borrower loan funding gated by `LienResolver.isConditionMet()`
+- Upgrade PhantomLien to accept real FHERC20 collateral via `confidentialTransferFrom()` with operator authorization (`setOperator`)
+- Collateral locking/unlocking lifecycle — locked while loan is funded, unlocked on repayment
+- Role-based frontend: borrower and lender onboarding with adaptive UI
+- Full loan states: None -> Collateralized -> Eligible -> Funded -> Repaid
 
-**Wave 3: Expansion (April 8–May 8)**
-- Multi-collateral support: multiple tokenized RWA types per borrower position
-- Encrypted interest rate computation on ciphertext balances
-- Liquidation engine with encrypted health factor — triggers without exposing position
-- Oracle integration for encrypted RWA price feeds (the agent's data source)
-- Enhanced agent with eligibility transition history and risk scoring
-- ReinieraOS escrow live integration (not mocked)
+**Wave 3: Feature Expansion (April 8–May 8)**
+- Multi-asset collateral: AssetRegistry with per-asset LTV thresholds (Treasuries 90%, Real Estate 70%, Invoices 65%)
+- Additional FHERC20 tokens: tTREASURY, tINVOICE
+- Encrypted price feeds and aggregate collateral valuation via `FHE.mul()` + `FHE.add()`
+- Encrypted health factor and liquidation engine — triggers without exposing position
+- AI agent upgrade: periodic health monitoring, auto-liquidation on unhealthy positions
+- Complete loan lifecycle with interest accrual
+- Testnet deployment on Arbitrum Sepolia
 
-**Wave 4: Hardening (May 11–20)**
-- Gas optimisation for FHE operation batching
-- Frontend polish and UX refinement
-- Multi-chain deployment (Ethereum Sepolia, Base)
-- Load and stress testing under concurrent borrower positions
-- Video demo for submission
+**Wave 4: Hardening & Polish (May 11–20)**
+- Role-based access control (OpenZeppelin AccessControl): ADMIN, LIQUIDATOR, ORACLE roles
+- Pause mechanism, parameter bounds checking, gas optimization
+- Frontend: real-time position tracking, guided walkthrough for judges, "what's happening under the hood" explainers
+- Comprehensive test suite with gas benchmarks and edge cases
 
-**Wave 5: Launch (May 23–June 1)**
-- Mainnet preparation and security review
-- Governance framework: DAO-controlled `maxLTV` updates per asset class
-- SDK for third-party integration — other protocols consuming PhantomLien's encrypted eligibility state
-- Open-source release with documentation
+**Wave 5: Launch Preparation (May 23–June 1)**
+- Self-audit against FHE pitfalls (missing allowThis, permission leaks, gas waste)
+- Final testnet deployment with verified source on block explorer
+- Architecture diagram and security model documentation
+- Comparison table: PhantomLien vs Maple/Centrifuge/Goldfinch (privacy advantage)
+- 3-minute demo video
+- Production readiness narrative for institutional adoption
 
 ### Beyond the buildathon
 
@@ -759,7 +787,6 @@ PhantomLien is the first protocol to compute on encrypted collateral data inside
 | `@fhenixprotocol/cofhe-contracts` | ^0.1.0 | FHE operations in Solidity — `euint64`, `ebool`, `FHE.*` |
 | `@cofhe/hardhat-plugin` | 0.4.0 | FHE mock environment for local testing |
 | `@cofhe/sdk` | 0.4.0 | Client-side encryption and input preparation |
-| `@reineira-os/sdk` | ^0.1.1 | Confidential escrow integration |
 | `@openzeppelin/contracts` | ^5.0.0 | Base contracts (used by FHERC20) |
 | `fhenix-confidential-contracts` | 0.2.1 | FHERC20 confidential token standard |
 | `hardhat` | ^2.22.19 | Development and testing framework |

@@ -274,6 +274,7 @@
   right: 20px;
   bottom: 20px;
   color: var(--primary);
+  opacity: 0.15;
 }
 
 /* ---- Stats ---- */

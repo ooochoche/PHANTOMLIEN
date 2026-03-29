@@ -1,0 +1,18 @@
+<svg width="32" height="32" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Shield left — solid -->
+  <path d="M60 8L16 28v32c0 28 44 52 44 52" stroke="#e4e4e7" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Shield right — dashed (phantom) -->
+  <path d="M60 8l44 20v32" stroke="#e4e4e7" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="10 6"/>
+  <path d="M104 60c0 14-10 28-22 38" stroke="#e4e4e7" stroke-width="7" stroke-linecap="round" stroke-dasharray="6 8" opacity="0.5"/>
+  <path d="M82 98c-8 6-16 10-22 14" stroke="#e4e4e7" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 10" opacity="0.25"/>
+  <!-- Lock -->
+  <rect x="42" y="54" width="36" height="28" rx="4" stroke="#e4e4e7" stroke-width="6"/>
+  <path d="M50 54V44a10 10 0 0 1 20 0v10" stroke="#e4e4e7" stroke-width="6" stroke-linecap="round"/>
+  <!-- Keyhole -->
+  <line x1="60" y1="64" x2="60" y2="74" stroke="#e4e4e7" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="60" cy="64" r="4" fill="#e4e4e7"/>
+  <!-- Dissolving particles -->
+  <circle cx="108" cy="42" r="2" fill="#e4e4e7" opacity="0.4"/>
+  <circle cx="112" cy="52" r="1.5" fill="#e4e4e7" opacity="0.3"/>
+  <circle cx="106" cy="58" r="2" fill="#e4e4e7" opacity="0.2"/>
+</svg>

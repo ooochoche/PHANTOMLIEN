@@ -61,7 +61,7 @@ export function BorrowerView({ signer }: BorrowerViewProps) {
           setEligible(result)
           setStep('done')
           setStatus(result
-            ? 'ELIGIBLE — Loan proceeds via ReinieraOS escrow'
+            ? 'ELIGIBLE — Loan proceeds via LoanPool'
             : 'NOT ELIGIBLE — Collateral below threshold')
           setLoading(false)
           return

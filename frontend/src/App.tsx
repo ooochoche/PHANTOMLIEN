@@ -3,6 +3,7 @@ import { ethers } from 'ethers'
 import { BorrowerView } from './components/BorrowerView'
 import { LenderView } from './components/LenderView'
 import { PublicView } from './components/PublicView'
+import { Logo } from './components/Logo'
 import './App.css'
 
 type View = 'borrower' | 'lender' | 'public'
@@ -40,9 +41,7 @@ function App() {
           <div className="nav-left">
             <div className="logo">
               <div className="logo-icon">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
+                <Logo size={20} />
               </div>
               <span className="logo-text">PhantomLien</span>
             </div>
@@ -139,9 +138,7 @@ function App() {
               </span>
             </div>
             <div className="hero-card-icon">
-              <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" opacity="0.15">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
+              <Logo size={48} />
             </div>
           </div>
         </div>

@@ -2,7 +2,7 @@
 
 **Prove You Qualify Without Revealing What You Own**
 
-PhantomLien is a confidential RWA (Real-World Asset) lending protocol built on Fhenix CoFHE. Borrowers submit encrypted collateral and loan values, the smart contract computes LTV eligibility using Fully Homomorphic Encryption, and loans disburse via ReinieraOS confidential escrow. No financial data is ever revealed on-chain -- lenders see only a boolean: eligible or not.
+PhantomLien is a confidential RWA (Real-World Asset) lending protocol built on Fhenix CoFHE. Borrowers deposit FHERC20-encrypted collateral, the smart contract computes LTV eligibility using Fully Homomorphic Encryption, and an AI agent autonomously monitors position health — all without any financial data ever being revealed on-chain. Lenders see only a boolean: eligible or not.
 
 ---
 
@@ -12,13 +12,14 @@ Traditional DeFi lending protocols expose borrower financials on-chain. Every co
 
 - **Competitive intelligence** -- Rivals can front-run or exploit visible positions
 - **Regulatory exposure** -- Public financial data creates compliance risk
+- **MEV extraction** -- Visible liquidation thresholds create a hit list for bots
 - **Personal security** -- Visible wealth attracts targeted attacks
 
 Existing privacy solutions (mixers, ZK proofs) either break composability or require the borrower to prove specific statements off-chain. PhantomLien takes a different approach: the contract itself computes on encrypted data.
 
 ## How It Works: The Cross-Multiply Trick
 
-The core challenge is computing an LTV (Loan-to-Value) ratio on encrypted values. FHE supports multiplication and comparison, but **not division**. PhantomLien avoids division entirely using cross-multiplication:
+The core challenge is computing an LTV (Loan-to-Value) ratio on encrypted values. FHE supports multiplication and comparison, but **not division between two encrypted values**. PhantomLien avoids division entirely using cross-multiplication:
 
 Instead of:
 ```
@@ -48,13 +49,13 @@ The result is an encrypted boolean (`ebool`) that can be decrypted to reveal onl
               +-------------------+          +------------------+
               |   PhantomLien.sol |          |  LienResolver.sol|
               |                   |          |                  |
-              | submitCollateral()| -------> | isConditionMet() |
+              | depositCollateral()| ------> | isConditionMet() |
               | checkEligibility()|          |                  |
               | decryptEligibility|          +------------------+
               +-------------------+                  |
                        |                             v
-                [3 FHE ops on               ReinieraOS Escrow
-                 encrypted data]            (loan disbursement)
+                [3 FHE ops on                  LoanPool.sol
+                 encrypted data]           (loan disbursement)
                        |
                        v
               +-------------------+
@@ -70,17 +71,17 @@ The result is an encrypted boolean (`ebool`) that can be decrypted to reveal onl
 
 | Contract | Purpose |
 |----------|---------|
-| `PhantomLien.sol` | Core protocol. Stores encrypted collateral/loan, computes LTV via FHE cross-multiply, manages eligibility state |
-| `LienResolver.sol` | ReinieraOS condition resolver. Reads decrypted eligibility boolean from PhantomLien |
-| `ConfidentialRWAToken` (in `MockRWAToken.sol`) | FHERC20 confidential token representing a tokenized real-world asset (tPROPERTY, 6 decimals). Balances are FHE-encrypted. |
+| `PhantomLien.sol` | Core protocol. Stores encrypted collateral/loan values, computes LTV via FHE cross-multiply, manages eligibility state and loan lifecycle |
+| `LienResolver.sol` | Composability interface. Reads decrypted eligibility boolean from PhantomLien, consumed by LoanPool to gate disbursement |
+| `ConfidentialRWAToken` (in `MockRWAToken.sol`) | FHERC20 confidential token representing a tokenized real-world asset (tPROPERTY, 6 decimals). Balances are FHE-encrypted (`euint64`). Uses operator-based authorization (`setOperator`), not ERC20 approve |
 
 ### Components
 
 | Component | Purpose |
 |-----------|---------|
-| `agent/monitor.ts` | AI monitoring agent that watches CollateralUpdated events and auto-triggers rechecks |
-| `frontend/` | React + Vite app with 3 views: Borrower (inputs), Lender (eligibility only), Public (encrypted handles) |
-| `tasks/` | Hardhat tasks for deploy, submit-collateral, check-eligibility |
+| `agent/monitor.ts` | AI monitoring agent that watches `CollateralUpdated` events and auto-triggers eligibility rechecks |
+| `frontend/` | React + Vite app with 3 views: Borrower (encrypted inputs), Lender (eligibility lookup), Explorer (on-chain ciphertext handles) |
+| `tasks/` | Hardhat CLI tasks for deploy, submit-collateral, check-eligibility |
 
 ## Setup
 
@@ -103,12 +104,18 @@ pnpm install
 Create a `.env` file:
 
 ```env
+# Deployment
 PRIVATE_KEY=your_wallet_private_key
 ARBITRUM_SEPOLIA_RPC_URL=https://sepolia-rollup.arbitrum.io/rpc
 
-# For the AI monitoring agent
+# Frontend (after deploying contracts)
+VITE_PHANTOMLIEN_ADDRESS=0x...
+VITE_RESOLVER_ADDRESS=0x...
+VITE_MOCKRWA_ADDRESS=0x...
+
+# AI monitoring agent
 RPC_URL=https://sepolia-rollup.arbitrum.io/rpc
-PHANTOMLIEN_ADDRESS=deployed_contract_address
+PHANTOMLIEN_ADDRESS=0x...
 POLL_INTERVAL_MS=30000
 ```
 
@@ -195,7 +202,7 @@ pnpm agent:start
 ```bash
 pnpm frontend:dev
 # Open http://localhost:5173
-# Toggle between Borrower / Lender / Public views
+# Toggle between Borrower / Lender / Explorer views
 ```
 
 ## What Each Participant Sees
@@ -204,44 +211,34 @@ pnpm frontend:dev
 |------------|----------|--------|-------------|
 | Collateral Value | $500,000 | ENCRYPTED | `0x7f3a...` (euint64 handle) |
 | Loan Amount | $300,000 | ENCRYPTED | `0x9b2c...` (euint64 handle) |
-| LTV Ratio | 60% | Hidden | Not computed in plaintext |
+| LTV Ratio | 60% | Hidden | Never materialized |
 | Eligibility | ELIGIBLE | ELIGIBLE | `0x4e1f...` (ebool handle) |
 
-## Fhenix Buildathon Judging Alignment
+## Why FHE Over ZK / MPC / TEE
 
-### Use of FHE (Fhenix CoFHE)
+| | FHE (PhantomLien) | ZK Proofs | MPC | TEE |
+|---|---|---|---|---|
+| Computation on encrypted state | Yes | No (proves, doesn't compute) | Partial (requires multi-party coordination) | Yes (but hardware trust) |
+| Persistent encrypted storage | Yes | No | No | No |
+| AI agent can recompute autonomously | Yes | No (prover must participate) | No (all parties must be online) | Yes (but centralized) |
+| No trusted hardware | Yes | Yes | Yes | No |
+| Composable across contracts | Yes | Limited | No | No |
 
-- All collateral and loan values stored as `euint64` encrypted types
-- LTV computed entirely on encrypted data using `FHE.mul()` and `FHE.lte()`
-- Only the eligibility boolean is ever decrypted -- financial values remain encrypted permanently
-- Uses the cross-multiply trick to avoid FHE division (which is not supported)
+PhantomLien's AI monitoring agent is uniquely enabled by FHE -- no other privacy technology allows an autonomous agent to trigger recomputation on persistent encrypted state without the data owner being involved.
 
-### Technical Innovation
+## Technical Innovation
 
 - **3-operation LTV check**: Cross-multiplication reduces encrypted LTV computation to just 2 multiplications and 1 comparison
-- **AI monitoring agent**: Watches on-chain events and auto-triggers eligibility rechecks when collateral changes
-- **ReinieraOS integration**: LienResolver bridges PhantomLien eligibility to confidential escrow for loan disbursement
-
-### Real-World Applicability
-
-- Institutional borrowers can prove creditworthiness without revealing portfolio size
-- Lenders get cryptographic assurance of collateral adequacy without seeing the numbers
-- Compatible with RWA tokenization workflows (real estate, securities, commodities)
-
-### Privacy Guarantees
-
-- Zero financial data on-chain -- all values are FHE-encrypted handles
-- No trusted third party -- the smart contract computes on encrypted data directly
-- Borrower controls their data -- only they can decrypt their own collateral/loan values
-- Lender sees only the minimum necessary information: a boolean
+- **AI monitoring on encrypted state**: Agent watches on-chain events and auto-triggers eligibility rechecks when collateral changes -- without ever seeing actual values
+- **Composability via LienResolver**: External contracts (LoanPool, escrow systems) can query eligibility without accessing financial data -- a "privacy firewall" pattern
+- **FHERC20 collateral**: Tokenized real-world assets with fully encrypted balances using the Fhenix confidential token standard
 
 ## Tech Stack
 
 - **Solidity 0.8.25** (evmVersion: cancun)
 - **Fhenix CoFHE** -- `@fhenixprotocol/cofhe-contracts` for on-chain FHE operations
-- **FHERC20** -- `fhenix-confidential-contracts` for confidential token standard
+- **FHERC20** -- `fhenix-confidential-contracts` for confidential token standard (euint64 balances, operator-based auth)
 - **CoFHE SDK** -- `@cofhe/sdk` for client-side encryption
-- **ReinieraOS SDK** -- `@reineira-os/sdk` for confidential escrow
 - **Hardhat** + `@cofhe/hardhat-plugin` for development and testing with FHE mocks
 - **TypeScript**, **ethers.js v6**, **React + Vite**
 
@@ -250,18 +247,20 @@ pnpm frontend:dev
 ```
 contracts/
   PhantomLien.sol        # Core FHE collateral verification
-  LienResolver.sol       # ReinieraOS escrow condition resolver
-  MockRWAToken.sol       # FHERC20 confidential RWA token
+  LienResolver.sol       # Composability interface for loan disbursement
+  MockRWAToken.sol       # FHERC20 confidential RWA token (tPROPERTY)
 agent/
   config.ts              # Agent environment configuration
   monitor.ts             # AI event monitor + auto-recheck
 frontend/
   src/
     components/
-      BorrowerView.tsx   # Borrower input form
-      LenderView.tsx     # Lender eligibility display
-      PublicView.tsx     # Public chain data view
+      BorrowerView.tsx   # Borrower encrypted input form
+      LenderView.tsx     # Lender eligibility lookup
+      PublicView.tsx     # On-chain ciphertext explorer
+      Logo.tsx           # PhantomLien logo component
     App.tsx              # App shell with view toggle
+    config.ts            # Contract ABIs + addresses
 tasks/
   deploy-phantomlien.ts  # Deploy all contracts
   submit-collateral.ts   # Submit encrypted collateral
@@ -269,8 +268,15 @@ tasks/
 test/
   PhantomLien.test.ts    # Unit tests for core contract
   LienResolver.test.ts   # Unit tests for resolver
-  Integration.test.ts    # End-to-end flow test
+  Integration.test.ts    # End-to-end flow tests
 ```
+
+## Roadmap
+
+See [ROADMAP.md](./ROADMAP.md) for the full wave-by-wave building plan.
+
+**Current:** Wave 1 complete (foundation + FHE concept)
+**Next:** Wave 2 (real FHERC20 collateral deposits, LoanPool, loan lifecycle)
 
 ## License
 

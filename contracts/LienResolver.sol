@@ -6,8 +6,8 @@ interface IPhantomLien {
     function isChecked(address borrower) external view returns (bool);
 }
 
-/// @notice Condition resolver for ReinieraOS escrow.
-/// @dev Reads the decrypted eligibility boolean from PhantomLien.
+/// @notice Composability bridge for loan disbursement.
+/// @dev Reads the decrypted eligibility boolean from PhantomLien. Consumed by LoanPool and other downstream contracts.
 contract LienResolver {
     IPhantomLien public phantomLien;
 
@@ -15,7 +15,7 @@ contract LienResolver {
         phantomLien = IPhantomLien(_phantomLien);
     }
 
-    /// @notice Called by ReinieraOS escrow to check if condition is met
+    /// @notice Called by LoanPool or other contracts to check if borrower is eligible
     /// @param borrower The borrower address to check eligibility for
     /// @return true if borrower's collateral passes LTV check
     function isConditionMet(address borrower) external view returns (bool) {
